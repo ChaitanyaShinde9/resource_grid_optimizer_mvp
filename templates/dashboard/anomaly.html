@@ -1,0 +1,127 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Anomaly Alerts{% endblock %}
+{% block page_title %}Anomaly <span>Detection</span>{% endblock %}
+
+{% block content %}
+<div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
+  <div class="kpi-card" style="--accent:var(--amber)">
+    <div class="kpi-label">Total Flagged</div>
+    <div class="kpi-value">{{ alerts|length }}</div>
+    <div class="kpi-sub">Ensemble score &gt; 0.30</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--red)">
+    <div class="kpi-label">Critical</div>
+    <div class="kpi-value {% if critical > 0 %}kpi-crit{% else %}kpi-good{% endif %}">{{ critical }}</div>
+    <div class="kpi-sub">Score &gt; 0.70</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--teal)">
+    <div class="kpi-label">Confirmed</div>
+    <div class="kpi-value {% if confirmed > 0 %}kpi-warn{% else %}kpi-good{% endif %}">{{ confirmed }}</div>
+    <div class="kpi-sub">True positive (label=1)</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--purple)">
+    <div class="kpi-label">Models</div>
+    <div class="kpi-value" style="font-size:14px;padding-top:6px">3-model</div>
+    <div class="kpi-sub">IForest + AE + XGBoost</div>
+  </div>
+</div>
+
+<div class="charts-grid cols-2">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Anomaly Flags by Sub-meter</div>
+      <div class="chart-meta">flagged vs total readings</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="summaryChart" aria-label="Anomaly summary by sub-meter"></canvas>
+    </div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Ensemble Score Distribution</div>
+      <div class="chart-meta">all flagged readings</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="scoreChart" aria-label="Score distribution histogram"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Alerts Table -->
+<div class="table-card">
+  <div class="table-header">
+    <div class="table-title">Anomaly Event Log</div>
+    <div class="table-count">{{ alerts|length }} events · sorted by severity</div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Timestamp</th>
+        <th>Device</th>
+        <th>Sub-meter</th>
+        <th>kWh</th>
+        <th>IF Score</th>
+        <th>AE Score</th>
+        <th>XGB Score</th>
+        <th>Ensemble</th>
+        <th>Severity</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in alerts %}
+      <tr>
+        <td>{{ a.timestamp }}</td>
+        <td>{{ a.device }}</td>
+        <td>{{ a.tag }}</td>
+        <td style="color:{% if a.kwh > 50 %}var(--amber){% else %}var(--text){% endif %}">{{ a.kwh }}</td>
+        <td style="color:var(--muted)">{{ a.score }}</td>
+        <td style="color:var(--muted)">{{ a.score }}</td>
+        <td style="color:var(--muted)">{{ a.score }}</td>
+        <td style="color:{% if a.score > 0.7 %}var(--red){% elif a.score > 0.5 %}var(--amber){% else %}var(--blue){% endif %}; font-weight:600">{{ a.score }}</td>
+        <td>
+          <span class="badge badge-{{ a.severity }}">{{ a.severity|upper }}</span>
+          {% if a.confirmed %}<span class="badge badge-confirmed">TRUE</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const S  = JSON.parse('{{ summary_json|escapejs }}');
+const alerts = [{% for a in alerts %}{{ a.score }},{% endfor %}];
+
+new Chart(document.getElementById('summaryChart'), {
+  type: 'bar',
+  data: {
+    labels: S.labels,
+    datasets: [
+      { label: 'Flagged', data: S.flagged, backgroundColor: 'rgba(248,113,113,0.6)', borderRadius: 4 },
+      { label: 'Normal', data: S.total.map((t,i)=>t-S.flagged[i]), backgroundColor: 'rgba(56,189,248,0.3)', borderRadius: 4 },
+    ]
+  },
+  options: { responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, color: '#94a3b8' } } },
+    scales: { x: { stacked: true }, y: { stacked: true, grid: { color: '#1e2d3d' } } } }
+});
+
+// Score histogram
+const bins = Array(10).fill(0);
+alerts.forEach(s => { const i = Math.min(Math.floor(s*10), 9); bins[i]++; });
+new Chart(document.getElementById('scoreChart'), {
+  type: 'bar',
+  data: {
+    labels: ['0.0','0.1','0.2','0.3','0.4','0.5','0.6','0.7','0.8','0.9'],
+    datasets: [{ label: 'Count', data: bins,
+      backgroundColor: bins.map((_,i)=>i>=7?'rgba(248,113,113,0.7)':i>=5?'rgba(245,158,11,0.6)':'rgba(56,189,248,0.45)'),
+      borderRadius: 3 }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { title: { display: true, text: 'ensemble score', color: '#64748b', font: { size: 10 } } },
+               y: { grid: { color: '#1e2d3d' } } } }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,156 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Energy{% endblock %}
+{% block page_title %}Energy <span>Analytics</span>{% endblock %}
+
+{% block content %}
+<div class="metric-row">
+  <div class="metric-pill">
+    <div class="metric-icon" style="background:rgba(15,212,160,0.12)">
+      <svg fill="none" stroke="#0fd4a0" stroke-width="2" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+    </div>
+    <div class="metric-text">
+      <div class="val" style="color:var(--teal)">MAPE {{ mape }}%</div>
+      <div class="lbl">Forecast accuracy</div>
+    </div>
+  </div>
+  <div class="metric-pill">
+    <div class="metric-icon" style="background:rgba(56,189,248,0.12)">
+      <svg fill="none" stroke="#38bdf8" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+    </div>
+    <div class="metric-text">
+      <div class="val" style="color:var(--blue)">MAE {{ mae }} kWh</div>
+      <div class="lbl">Mean absolute error</div>
+    </div>
+  </div>
+  <div class="metric-pill">
+    <div class="metric-icon" style="background:rgba(167,139,250,0.12)">
+      <svg fill="none" stroke="#a78bfa" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    </div>
+    <div class="metric-text">
+      <div class="val" style="color:var(--purple)">LSTM Model</div>
+      <div class="lbl">Demand forecasting</div>
+    </div>
+  </div>
+</div>
+
+<div class="charts-grid" style="grid-template-columns:1fr">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Forecast vs Actual — LSTM Demand Model</div>
+      <div class="chart-meta">15-day test window · hourly</div>
+    </div>
+    <div class="chart-wrap" style="height:260px">
+      <canvas id="forecastChart" aria-label="Forecast vs actual energy chart"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="charts-grid cols-2">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Daily Consumption Trend</div>
+      <div class="chart-meta">last 30 days</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="trendChart" aria-label="Daily energy trend"></canvas>
+    </div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Hourly Load Profile</div>
+      <div class="chart-meta">average across all days</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="profileChart" aria-label="Hourly load profile"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="charts-grid cols-2">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Daily Energy Cost (INR)</div>
+      <div class="chart-meta">peak ₹9.50 · off-peak ₹5.25</div>
+    </div>
+    <div class="chart-wrap" style="height:200px">
+      <canvas id="costChart" aria-label="Daily energy cost INR"></canvas>
+    </div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Tariff Zone Distribution</div>
+      <div class="chart-meta">kWh by zone</div>
+    </div>
+    <div class="chart-wrap" style="height:200px">
+      <canvas id="tariffChart" aria-label="Tariff zones donut"></canvas>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const F  = JSON.parse('{{ forecast_json|escapejs }}');
+const TR = JSON.parse('{{ trend_json|escapejs }}');
+const P  = JSON.parse('{{ profile_json|escapejs }}');
+const T  = JSON.parse('{{ tariff_json|escapejs }}');
+
+new Chart(document.getElementById('forecastChart'), {
+  type: 'line',
+  data: {
+    labels: F.labels,
+    datasets: [
+      { label: 'Actual kWh', data: F.actual, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.07)',
+        borderWidth: 1.5, fill: true, tension: 0.3, pointRadius: 0 },
+      { label: 'Predicted kWh', data: F.predicted, borderColor: '#0fd4a0', borderDash: [5,3],
+        borderWidth: 2, fill: false, tension: 0.3, pointRadius: 0 },
+    ]
+  },
+  options: { responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, color: '#94a3b8' } } },
+    scales: { x: { ticks: { maxTicksLimit: 12, font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('trendChart'), {
+  type: 'bar',
+  data: {
+    labels: TR.labels,
+    datasets: [{ label: 'kWh', data: TR.kwh, backgroundColor: 'rgba(56,189,248,0.5)', borderRadius: 3, borderSkipped: false }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { ticks: { maxRotation: 45, font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('profileChart'), {
+  type: 'line',
+  data: {
+    labels: P.labels.map(h=>h+':00'),
+    datasets: [{ label: 'Avg kWh', data: P.avg_kwh, borderColor: '#0fd4a0', backgroundColor: 'rgba(15,212,160,0.1)',
+      borderWidth: 2, fill: true, tension: 0.4, pointRadius: 2, pointBackgroundColor:'#0fd4a0' }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { ticks: { font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('costChart'), {
+  type: 'line',
+  data: {
+    labels: TR.labels,
+    datasets: [{ label: '₹ Cost', data: TR.cost, borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.08)',
+      borderWidth: 2, fill: true, tension: 0.4, pointRadius: 0 }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { ticks: { maxRotation: 45, font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('tariffChart'), {
+  type: 'doughnut',
+  data: {
+    labels: T.labels,
+    datasets: [{ data: T.values, backgroundColor: ['#f59e0b','#38bdf8','#0fd4a0'], borderWidth: 0 }]
+  },
+  options: { responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, color: '#94a3b8', font: { size: 11 } } } } }
+});
+</script>
+{% endblock %}

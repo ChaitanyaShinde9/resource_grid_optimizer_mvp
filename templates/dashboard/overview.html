@@ -1,0 +1,149 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Overview{% endblock %}
+{% block page_title %}Building <span>Overview</span>{% endblock %}
+
+{% block content %}
+<!-- KPI Grid -->
+<div class="kpi-grid">
+  <div class="kpi-card" style="--accent:var(--teal)">
+    <div class="kpi-label">Total Energy</div>
+    <div class="kpi-value">{{ kpis.total_kwh|floatformat:0 }}<span class="kpi-unit">kWh</span></div>
+    <div class="kpi-sub">90-day consumption</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--green)">
+    <div class="kpi-label">Solar Generated</div>
+    <div class="kpi-value kpi-good">{{ kpis.total_solar|floatformat:0 }}<span class="kpi-unit">kWh</span></div>
+    <div class="kpi-sub kpi-good">{{ kpis.solar_pct }}% of consumption</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--blue)">
+    <div class="kpi-label">Peak Demand</div>
+    <div class="kpi-value">{{ kpis.peak_kw|floatformat:1 }}<span class="kpi-unit">kW</span></div>
+    <div class="kpi-sub">Max recorded</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--purple)">
+    <div class="kpi-label">Avg Power Factor</div>
+    <div class="kpi-value">{{ kpis.avg_pf }}</div>
+    <div class="kpi-sub {% if kpis.avg_pf > 0.9 %}kpi-good{% else %}kpi-warn{% endif %}">{% if kpis.avg_pf > 0.9 %}Good{% else %}Needs attention{% endif %}</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--blue)">
+    <div class="kpi-label">Water Consumed</div>
+    <div class="kpi-value">{{ kpis.total_water_kl|floatformat:0 }}<span class="kpi-unit">kL</span></div>
+    <div class="kpi-sub">90-day total</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--red)">
+    <div class="kpi-label">Leak Events</div>
+    <div class="kpi-value {% if kpis.leak_count > 0 %}kpi-crit{% else %}kpi-good{% endif %}">{{ kpis.leak_count }}</div>
+    <div class="kpi-sub">Confirmed leaks detected</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--amber)">
+    <div class="kpi-label">Anomalies</div>
+    <div class="kpi-value kpi-warn">{{ kpis.anom_count }}</div>
+    <div class="kpi-sub">Energy anomaly events</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--amber)">
+    <div class="kpi-label">Energy Cost</div>
+    <div class="kpi-value">₹{{ kpis.energy_cost_inr|floatformat:0 }}</div>
+    <div class="kpi-sub">90-day estimate</div>
+  </div>
+</div>
+
+<!-- Charts Row 1 -->
+<div class="charts-grid cols-2">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Daily Energy Consumption (last 30 days)</div>
+      <div class="chart-meta">kWh / day</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="energyChart" aria-label="Daily energy chart"></canvas>
+    </div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Average Load by Hour</div>
+      <div class="chart-meta">kWh avg</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="profileChart" aria-label="Hourly load profile"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Charts Row 2 -->
+<div class="charts-grid cols-2">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Energy vs Solar Generation</div>
+      <div class="chart-meta">last 30 days</div>
+    </div>
+    <div class="chart-wrap" style="height:200px">
+      <canvas id="solarChart" aria-label="Solar vs grid chart"></canvas>
+    </div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Tariff Zone Distribution</div>
+      <div class="chart-meta">kWh by zone</div>
+    </div>
+    <div class="chart-wrap" style="height:200px">
+      <canvas id="tariffChart" aria-label="Tariff zone pie chart"></canvas>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const E = JSON.parse('{{ energy_json|escapejs }}');
+const P = JSON.parse('{{ profile_json|escapejs }}');
+const T = JSON.parse('{{ tariff_json|escapejs }}');
+
+new Chart(document.getElementById('energyChart'), {
+  type: 'bar',
+  data: {
+    labels: E.labels,
+    datasets: [{
+      label: 'Grid kWh', data: E.kwh,
+      backgroundColor: 'rgba(56,189,248,0.55)', borderColor: '#38bdf8',
+      borderWidth: 1, borderRadius: 3,
+    }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { ticks: { maxRotation: 45, font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('profileChart'), {
+  type: 'line',
+  data: {
+    labels: P.labels.map(h => h + ':00'),
+    datasets: [{ label: 'Avg kWh', data: P.avg_kwh, borderColor: '#0fd4a0', backgroundColor: 'rgba(15,212,160,0.08)',
+      borderWidth: 2, fill: true, tension: 0.4, pointRadius: 0 }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { ticks: { font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('solarChart'), {
+  type: 'bar',
+  data: {
+    labels: E.labels,
+    datasets: [
+      { label: 'Grid Import', data: E.kwh.map((k,i)=>k - E.solar[i]), backgroundColor: 'rgba(56,189,248,0.45)', borderRadius: 2 },
+      { label: 'Solar', data: E.solar, backgroundColor: 'rgba(74,222,128,0.6)', borderRadius: 2 },
+    ]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, color: '#64748b' } } },
+    scales: { x: { stacked: true, ticks: { font: { size: 9 } } }, y: { stacked: true, grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('tariffChart'), {
+  type: 'doughnut',
+  data: {
+    labels: T.labels,
+    datasets: [{ data: T.values, backgroundColor: ['#f59e0b','#38bdf8','#0fd4a0'], borderWidth: 0, hoverOffset: 6 }]
+  },
+  options: { responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, color: '#94a3b8', font: { size: 11 } } } } }
+});
+</script>
+{% endblock %}

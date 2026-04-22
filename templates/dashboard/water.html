@@ -1,0 +1,136 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Water & Leaks{% endblock %}
+{% block page_title %}Water & <span>Leak Detection</span>{% endblock %}
+
+{% block content %}
+<div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
+  <div class="kpi-card" style="--accent:var(--blue)">
+    <div class="kpi-label">Total Events</div>
+    <div class="kpi-value">{{ alerts|length }}</div>
+    <div class="kpi-sub">Suspect readings</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--red)">
+    <div class="kpi-label">Critical</div>
+    <div class="kpi-value {% if critical > 0 %}kpi-crit{% else %}kpi-good{% endif %}">{{ critical }}</div>
+    <div class="kpi-sub">Flow z-score &gt; 3.0</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--amber)">
+    <div class="kpi-label">Confirmed Leaks</div>
+    <div class="kpi-value {% if confirmed > 0 %}kpi-warn{% else %}kpi-good{% endif %}">{{ confirmed }}</div>
+    <div class="kpi-sub">label_leak = 1</div>
+  </div>
+  <div class="kpi-card" style="--accent:var(--teal)">
+    <div class="kpi-label">Detection Method</div>
+    <div class="kpi-value" style="font-size:16px;padding-top:4px">RF + XGBoost</div>
+    <div class="kpi-sub">+ Rule pre-filter</div>
+  </div>
+</div>
+
+<div class="charts-grid cols-2">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Daily Water Consumption</div>
+      <div class="chart-meta">kL / day · last 30 days</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="waterTrendChart" aria-label="Water trend chart"></canvas>
+    </div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Water Quality Indicators</div>
+      <div class="chart-meta">pH · TDS · Chlorine samples</div>
+    </div>
+    <div class="chart-wrap" style="height:220px">
+      <canvas id="qualityChart" aria-label="Water quality chart"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="charts-grid" style="grid-template-columns:1fr">
+  <div class="chart-card">
+    <div class="chart-header">
+      <div class="chart-title">Daily Leakage Volume</div>
+      <div class="chart-meta">estimated kL lost · leak events highlighted</div>
+    </div>
+    <div class="chart-wrap" style="height:160px">
+      <canvas id="leakageChart" aria-label="Leakage volume chart"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Alerts Table -->
+<div class="table-card">
+  <div class="table-header">
+    <div class="table-title">Leak & High-Flow Events</div>
+    <div class="table-count">{{ alerts|length }} records · sorted by severity</div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Timestamp</th>
+        <th>Device</th>
+        <th>Flow (lpm)</th>
+        <th>Pressure (bar)</th>
+        <th>Z-score</th>
+        <th>Severity</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in alerts %}
+      <tr>
+        <td>{{ a.timestamp }}</td>
+        <td>{{ a.device }}</td>
+        <td style="color:{% if a.zscore > 2.5 %}var(--red){% else %}var(--text){% endif %}">{{ a.flow }}</td>
+        <td style="color:{% if a.pressure < 3.0 %}var(--amber){% else %}var(--text){% endif %}">{{ a.pressure }}</td>
+        <td style="color:{% if a.zscore > 2.5 %}var(--red){% elif a.zscore > 2.0 %}var(--amber){% else %}var(--teal){% endif %}">{{ a.zscore }}</td>
+        <td><span class="badge badge-{{ a.severity }}">{{ a.severity|upper }}</span></td>
+        <td>{% if a.confirmed %}<span class="badge badge-critical">CONFIRMED</span>{% else %}<span style="color:var(--muted);font-size:11px">suspect</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const WT = JSON.parse('{{ trend_json|escapejs }}');
+const WQ = JSON.parse('{{ quality_json|escapejs }}');
+
+new Chart(document.getElementById('waterTrendChart'), {
+  type: 'bar',
+  data: {
+    labels: WT.labels,
+    datasets: [{ label: 'kL consumed', data: WT.kl, backgroundColor: 'rgba(56,189,248,0.5)', borderRadius: 3 }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { ticks: { maxRotation: 45, font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+
+new Chart(document.getElementById('qualityChart'), {
+  type: 'line',
+  data: {
+    labels: WQ.labels,
+    datasets: [
+      { label: 'pH', data: WQ.ph, borderColor: '#0fd4a0', borderWidth: 1.5, fill: false, tension: 0.3, pointRadius: 0, yAxisID: 'y' },
+      { label: 'TDS (÷100)', data: WQ.tds.map(v=>v/100), borderColor: '#a78bfa', borderWidth: 1.5, fill: false, tension: 0.3, pointRadius: 0, yAxisID: 'y' },
+    ]
+  },
+  options: { responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, color: '#94a3b8' } } },
+    scales: { y: { grid: { color: '#1e2d3d' } }, x: { ticks: { maxTicksLimit: 8, font: { size: 9 } } } } }
+});
+
+new Chart(document.getElementById('leakageChart'), {
+  type: 'bar',
+  data: {
+    labels: WT.labels,
+    datasets: [{ label: 'Leakage kL', data: WT.leak, backgroundColor: WT.leak.map(v=>v>0.01?'rgba(248,113,113,0.7)':'rgba(56,189,248,0.25)'), borderRadius: 2 }]
+  },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { x: { ticks: { maxRotation: 45, font: { size: 9 } } }, y: { grid: { color: '#1e2d3d' } } } }
+});
+</script>
+{% endblock %}
